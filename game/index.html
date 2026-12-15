@@ -106,14 +106,15 @@ function drawEl(e){
 
 // ---- game state ----
 let level=1,score=0,combo=0,bestCombo=0,mistakes=0,hints=3,timeLeft=180,state='play';
-let scene,els,diffs,rels,found=0,marks=[],ripples=[],hintAt=null,msg='',msgT=0,shake=0,levelTime=0,totalTime=0,lastTick=0;
+let scene,els,diffs,rels,found=0,marks=[],ripples=[],hintAt=null,msg='',msgT=0,shake=0,levelTime=0,totalTime=0,lastTick=0,lastFindAt=-99;
+const COMBO_WINDOW=8; // seconds to keep a combo alive between finds
 const demo=qs.get('demo')==='1';let demoT=0;
 function startLevel(lv){
   level=lv;scene=SCENES[(lv-1)%SCENES.length];
   els=makeElements(lv);
   const count=Math.min(5+lv,10);
   diffs=makeDiffs(els,count);rels=rightElements(els,diffs);
-  found=0;marks=[];ripples=[];hintAt=null;combo=0;mistakes=0;
+  found=0;marks=[];ripples=[];hintAt=null;combo=0;mistakes=0;lastFindAt=-99;
   timeLeft=150+count*12;levelTime=0;state='play';
   msg='Level '+lv+' — '+scene.name+': find '+count+' differences!';msgT=3;
 }
@@ -128,7 +129,7 @@ function clickPanel(px,py,panel,isRight){
     if(dist<bd){bd=dist;best=d;}
   }
   if(best&&bd<44){
-    best.found=true;found++;combo++;bestCombo=Math.max(bestCombo,combo);
+    best.found=true;found++;combo++;bestCombo=Math.max(bestCombo,combo);lastFindAt=levelTime;
     const pts=100+combo*20;score+=pts;
     const p=isRight?diffPos(els,best):{x:els[best.i].x,y:els[best.i].y};
     marks.push({x:els[best.i].x,y:els[best.i].y,t:0});
@@ -206,6 +207,13 @@ function draw(t){
   ctx.fillText('⏱ '+mm+':'+String(ss).padStart(2,'0'),1256,38);
   ctx.font='15px Georgia';ctx.fillStyle=timeLeft<20?'#ff8a8a':'#cdb8e8';
   ctx.fillText('Level '+level+'   Score '+score+'   Found '+found+'/'+diffs.length+'   Mistakes '+mistakes,1256,62);
+  if(combo>1&&state==='play'){ // live combo + how long it has left
+    const left=Math.max(0,1-(levelTime-lastFindAt)/COMBO_WINDOW);
+    ctx.textAlign='center';ctx.font='bold 17px Georgia';ctx.fillStyle='#ffb35c';
+    ctx.fillText('🔥 Combo x'+combo,W/2,38);
+    ctx.fillStyle='rgba(255,179,92,.25)';ctx.fillRect(W/2-60,46,120,5);
+    ctx.fillStyle='#ffb35c';ctx.fillRect(W/2-60,46,120*left,5);
+  }
   drawPanel(PANEL,els);drawPanel(PANEL2,rels);
   // found rings on both panels (pulse)
   for(const m of marks){
@@ -228,9 +236,16 @@ function draw(t){
     ring(rp.x,rp.y,8+rp.t*46,rp.good?'#7be495':'#ff5d5d',3);
     ctx.globalAlpha=1;
   }
+  // progress: one lantern pip per difference, lit as found
+  for(let i=0;i<diffs.length;i++){
+    const px=24+i*26,py=452;
+    ctx.beginPath();ctx.arc(px+8,py,7,0,7);
+    ctx.fillStyle=i<found?'#ffd166':'rgba(205,184,232,.22)';ctx.fill();
+    if(i<found){ctx.strokeStyle='rgba(255,209,102,.55)';ctx.lineWidth=2;ctx.stroke();}
+  }
   // footer
   ctx.textAlign='left';ctx.font='14px Georgia';ctx.fillStyle='#9a86c4';
-  ctx.fillText('Click a difference · wrong −5s · H hint · R restart · M mute',24,468);
+  ctx.fillText('Click a difference · wrong −5s · H hint · R restart',300,468);
   // hint button
   ctx.fillStyle=hints>0?'#3a2364':'#2a2138';
   ctx.beginPath();ctx.roundRect(1080,448,130,26,8);ctx.fill();
@@ -262,6 +277,7 @@ function frame(now){
   const dt=Math.min(.05,(now-prev)/1000);prev=now;
   if(state==='play'){
     timeLeft-=dt;levelTime+=dt;totalTime+=dt;
+    if(combo>0&&levelTime-lastFindAt>COMBO_WINDOW)combo=0; // combo cools off
     if(timeLeft<=10&&Math.ceil(timeLeft)!==lastTick){lastTick=Math.ceil(timeLeft);sfx.tick();}
     if(timeLeft<=0){timeLeft=0;state='lose';}
   }
